@@ -1,0 +1,14 @@
+# build output
+build/
+dist/
+build_folder/
+dist_folder/
+release/
+*.spec
+*.log
+__pycache__/
+*.pyc
+
+# release files (published on the GitHub Releases page instead)
+*.exe
+*.zip

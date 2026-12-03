@@ -1,0 +1,587 @@
+<title>PC Monitor</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "overlay"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a gadget-sized glass strip, one tight row per metric (label · trace · value); controls fade in on hover. */
+:root {
+  /* page around the widget (browser preview only) */
+  --bg: #e9edf3;
+  --page-fg: #141a24;
+  --page-muted: #5d6879;
+  --page-card: #ffffff;
+  --page-line: #d8dee8;
+  /* the widget itself: one dark-glass look that reads over any wallpaper */
+  --alpha: 0.62;
+  --glass: rgba(14, 18, 26, var(--alpha));
+  --glass-line: rgba(255, 255, 255, 0.10);
+  --fg: #f1f4f9;
+  --muted: rgba(225, 232, 242, 0.62);
+  --track: rgba(255, 255, 255, 0.10);
+  --accent: #6aa2ff;
+  --up: #c09bff;
+  --warn: #ffc04a;
+  --crit: #ff7070;
+  --ok: #3ddc84;
+  --font-ui: "IBM Plex Sans", "Segoe UI", Tahoma, sans-serif;
+  --font-num: "IBM Plex Mono", Consolas, "Courier New", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0d1118; --page-fg: #e9edf4; --page-muted: #8e99ab; --page-card: #161b25; --page-line: #2a3242; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #0d1118; --page-fg: #e9edf4; --page-muted: #8e99ab; --page-card: #161b25; --page-line: #2a3242; color-scheme: dark; }
+
+html, body { background: var(--bg); color: var(--page-fg); }
+body {
+  font-family: var(--font-ui); font-size: 13px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px;
+  display: flex; justify-content: center;
+}
+#wrap { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 100%; }
+html.overlay, html.overlay body { background: transparent; overflow: hidden; }
+html.overlay body { padding: 2px; display: block; }
+
+.card {
+  position: relative; width: 172px; box-sizing: border-box;
+  background: var(--glass); color: var(--fg);
+  border: 1px solid var(--glass-line); border-radius: 9px;
+  padding: 3px 7px 6px; display: flex; flex-direction: column; gap: 3px;
+  user-select: none; text-shadow: 0 1px 1px rgba(0,0,0,.35);
+}
+/* Top strip: always the drag area; controls appear on hover. */
+.head { display: flex; align-items: center; gap: 5px; height: 15px; }
+html.overlay .head { -webkit-app-region: drag; app-region: drag; cursor: grab; }
+.live { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); flex: none; }
+.live.on { background: var(--ok); }
+.live.stale { background: var(--warn); }
+.head h1 { font-size: 9.5px; font-weight: 600; margin: 0; flex: 1; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.chip { font-size: 9px; color: var(--muted); border: 1px solid var(--glass-line); border-radius: 99px; padding: 0 5px; line-height: 13px; }
+.ctl { display: flex; gap: 1px; opacity: 0; transition: opacity .15s; -webkit-app-region: no-drag; app-region: no-drag; }
+.card:hover .ctl, .card:focus-within .ctl { opacity: 1; }
+.ctl button {
+  width: 16px; height: 15px; border: 0; border-radius: 4px; background: transparent; color: var(--muted);
+  display: grid; place-items: center; cursor: pointer; padding: 0;
+}
+.ctl button:hover { background: var(--track); color: var(--fg); }
+.ctl button.x:hover { background: var(--crit); color: #fff; }
+.ctl button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.r { display: grid; grid-template-columns: 26px 1fr 52px; align-items: center; gap: 6px; height: 15px; }
+.k { font-size: 9.5px; font-weight: 600; letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
+.v { font-family: var(--font-num); font-weight: 600; font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.v.warn { color: var(--warn); } .v.crit { color: var(--crit); } .v.na { color: var(--muted); font-family: var(--font-ui); font-weight: 500; font-size: 9.5px; }
+canvas.spark { width: 100%; height: 11px; display: block; border-radius: 2px; }
+.bar { height: 4px; border-radius: 99px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .5s ease, background .3s; }
+.det { font-family: var(--font-num); font-size: 9px; color: var(--muted); margin: -2px 0 1px 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+
+.grip {
+  position: absolute; right: 1px; bottom: 1px; width: 12px; height: 12px; cursor: nwse-resize;
+  color: var(--muted); display: grid; place-items: center; border-radius: 3px; touch-action: none;
+  -webkit-app-region: no-drag; app-region: no-drag; opacity: 0; transition: opacity .15s;
+}
+.card:hover .grip, .grip.on { opacity: 1; }
+.grip.on { color: var(--accent); }
+
+.panel {
+  width: 300px; max-width: 100%; box-sizing: border-box; border: 1px solid var(--page-line); border-radius: 12px;
+  background: var(--page-card); color: var(--page-fg); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; line-height: 1.55;
+}
+.panel p { margin: 0; color: var(--page-muted); }
+.panel strong { color: var(--page-fg); }
+.btn { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; background: #2f6fe4; color: #fff; align-self: flex-start; }
+html.overlay .panel {
+  width: 172px; font-size: 11px; padding: 8px 9px; gap: 6px; border-radius: 9px;
+  background: rgba(14, 18, 26, 0.88); color: var(--fg); border-color: var(--glass-line);
+}
+html.overlay .panel p { color: var(--muted); }
+html.overlay .panel strong { color: var(--fg); }
+html.overlay .btn { padding: 4px 9px; font-size: 11px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .bar i, .ctl, .grip { transition: none; } }
+</style>
+
+<div id="wrap">
+<div class="card" id="card">
+  <div class="head" title="Drag to move">
+    <span class="live" id="live"></span>
+    <h1>PC Monitor</h1>
+    <span class="chip" id="chip" hidden>Preview</span>
+    <div class="ctl" id="ctl" hidden>
+      <button id="btnMenu" title="Size, opacity and position" aria-label="Menu"><svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><circle cx="2" cy="6" r="1.4"/><circle cx="6" cy="6" r="1.4"/><circle cx="10" cy="6" r="1.4"/></svg></button>
+      <button id="btnMin" title="Minimize" aria-label="Minimize"><svg width="8" height="8" viewBox="0 0 10 10"><path d="M1 5h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+      <button id="btnClose" class="x" title="Close" aria-label="Close"><svg width="8" height="8" viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+    </div>
+  </div>
+
+  <div class="r" id="cpuRow"><span class="k">CPU</span><canvas class="spark" id="cpuSpark"></canvas><span class="v" id="cpuVal">–</span></div>
+  <div class="r" id="ramRow"><span class="k">RAM</span><div class="bar"><i id="ramBar"></i></div><span class="v" id="ramVal">–</span></div>
+  <div class="det" id="ramDet" hidden></div>
+  <div class="r" id="gpuRow"><span class="k">GPU</span><canvas class="spark" id="gpuSpark"></canvas><span class="v" id="gpuVal">–</span></div>
+  <div class="det" id="gpuDet" hidden></div>
+  <div class="r" id="rxRow" title="Download"><span class="k">↓ IN</span><canvas class="spark" id="rxSpark"></canvas><span class="v" id="rxVal">–</span></div>
+  <div class="r" id="txRow" title="Upload"><span class="k">↑ OUT</span><canvas class="spark" id="txSpark"></canvas><span class="v" id="txVal">–</span></div>
+
+  <div class="grip" id="grip" title="Drag to resize (or Ctrl + mouse wheel)" hidden><svg width="8" height="8" viewBox="0 0 10 10"><path d="M9 3L3 9M9 6.5L6.5 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+</div>
+
+<div class="panel" id="panel" hidden></div>
+</div>
+
+<script type="text/plain" id="psScript">$ErrorActionPreference='SilentlyContinue'; $ProgressPreference='SilentlyContinue'
+$nv = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+$inv = [Globalization.CultureInfo]::InvariantCulture
+function NetBytes {
+  $rx=0;$tx=0
+  foreach($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()){
+    if($n.OperationalStatus -ne 'Up' -or $n.NetworkInterfaceType -eq 'Loopback' -or $n.NetworkInterfaceType -eq 'Tunnel'){continue}
+    $s=$n.GetIPStatistics(); $rx+=$s.BytesReceived; $tx+=$s.BytesSent
+  }
+  ,@($rx,$tx)
+}
+$prev = NetBytes; $pt=[Diagnostics.Stopwatch]::StartNew()
+while($true){
+  $o=[ordered]@{}
+  $o.cpu=[int](Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
+  $os=Get-CimInstance Win32_OperatingSystem -Property TotalVisibleMemorySize,FreePhysicalMemory
+  $o.memT=[int64]$os.TotalVisibleMemorySize*1024; $o.memF=[int64]$os.FreePhysicalMemory*1024
+  $cur=NetBytes; $dt=$pt.Elapsed.TotalSeconds; $pt.Restart()
+  if($dt -gt 0){ $o.rx=[int64][math]::Max(0,($cur[0]-$prev[0])/$dt); $o.tx=[int64][math]::Max(0,($cur[1]-$prev[1])/$dt) }
+  $prev=$cur
+  $o.src='none'
+  if($nv){
+    $l=(& nvidia-smi --query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits | Select-Object -First 1)
+    if($l){ $p=$l -split ',\s*'; if($p.Count -ge 4){ $o.src='nv'; $o.gn=$p[0].Trim(); $o.gpu=[double]::Parse($p[1],$inv); $o.vu=[double]::Parse($p[2],$inv)*1MB; $o.vt=[double]::Parse($p[3],$inv)*1MB; if($p.Count -ge 5){ $t=0.0; if([double]::TryParse($p[4],[Globalization.NumberStyles]::Float,$inv,[ref]$t)){ $o.temp=$t } } } }
+  }
+  if($o.src -eq 'none'){
+    $e=Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Property Name,UtilizationPercentage
+    if($e){
+      $g=$e | Group-Object { ($_.Name -split 'engtype_')[-1] } | ForEach-Object { ($_.Group | Measure-Object UtilizationPercentage -Sum).Sum }
+      $o.src='pc'; $o.gpu=[math]::Min(100,[double](($g | Measure-Object -Maximum).Maximum))
+      $m=Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapterMemory -Property DedicatedUsage
+      if($m){ $o.vu=[double](($m | Measure-Object DedicatedUsage -Maximum).Maximum) }
+    }
+  }
+  [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))
+  [Console]::Out.Flush()
+  Start-Sleep -Milliseconds 900
+}
+</script>
+
+<script type="module">
+document.documentElement.lang = "en"; document.documentElement.dir = "ltr";
+const $ = (id) => document.getElementById(id);
+const N = 40;
+const hist = { cpu: [], gpu: [], rx: [], tx: [] };
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+const sess = {
+  get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+};
+
+/* ---------- formatting ---------- */
+const GB = 1024 ** 3;
+function fmtRate(b) {
+  if (b == null || !isFinite(b)) return "–";
+  if (b < 1024) return `${Math.round(b)} B/s`;
+  if (b < 1024 * 1024) return `${Math.round(b / 1024)} KB/s`;
+  return `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} MB/s`;
+}
+function level(p) { return p >= 90 ? "crit" : p >= 75 ? "warn" : ""; }
+function levelColor(p) { return css(level(p) === "crit" ? "--crit" : level(p) === "warn" ? "--warn" : "--accent"); }
+function setPct(el, p) { el.className = "v " + level(p); el.textContent = `${Math.round(p)}%`; }
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function push(arr, v) { arr.push(v); if (arr.length > N) arr.shift(); }
+
+/* ---------- sparklines ---------- */
+function draw(canvas, data, max, color) {
+  // Draw in layout units, back the canvas at on-screen device pixels so it stays sharp at any zoom.
+  const w = canvas.offsetWidth, h = canvas.offsetHeight;
+  if (!w || !h) return;
+  const k = ((canvas.getBoundingClientRect().width / w) || 1) * (window.devicePixelRatio || 1);
+  const bw = Math.round(w * k), bh = Math.round(h * k);
+  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = css("--track"); ctx.fillRect(0, h - 1, w, 1);
+  if (!data.length) return;
+  const step = w / (N - 1), off = N - data.length;
+  const y = (v) => h - 1 - Math.min(1, v / max) * (h - 2);
+  ctx.beginPath();
+  data.forEach((v, i) => { const x = (off + i) * step; i ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v)); });
+  ctx.lineTo(w, h); ctx.lineTo(off * step, h); ctx.closePath();
+  ctx.globalAlpha = 0.28; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+  ctx.beginPath();
+  data.forEach((v, i) => { const x = (off + i) * step; i ? ctx.lineTo(x, y(v)) : ctx.moveTo(x, y(v)); });
+  ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.lineJoin = "round"; ctx.stroke();
+}
+function redraw() {
+  draw($("cpuSpark"), hist.cpu, 100, levelColor(hist.cpu.at(-1) ?? 0));
+  draw($("gpuSpark"), hist.gpu, 100, levelColor(hist.gpu.at(-1) ?? 0));
+  const netMax = Math.max(64 * 1024, ...hist.rx, ...hist.tx) * 1.1;
+  draw($("rxSpark"), hist.rx, netMax, css("--accent"));
+  draw($("txSpark"), hist.tx, netMax, css("--up"));
+}
+
+/* ---------- render one sample ---------- */
+let lastAt = 0;
+function update(d) {
+  lastAt = Date.now();
+  $("live").className = "live on";
+  if (typeof d.cpu === "number") { push(hist.cpu, d.cpu); setPct($("cpuVal"), d.cpu); }
+  if (d.memT) {
+    const used = d.memT - d.memF, p = (used / d.memT) * 100;
+    setPct($("ramVal"), p);
+    const bar = $("ramBar");
+    bar.style.width = p.toFixed(1) + "%";
+    bar.style.background = levelColor(p);
+    const t = `${(used / GB).toFixed(1)} / ${(d.memT / GB).toFixed(1)} GB`;
+    $("ramDet").textContent = t; $("ramRow").title = `RAM ${t}`;
+  }
+  if (!d.src) {
+  } else if (d.src === "none" || typeof d.gpu !== "number") {
+    const v = $("gpuVal"); v.className = "v na"; v.textContent = "Not available";
+    $("gpuDet").textContent = "No GPU data"; $("gpuRow").title = "GPU: not available";
+  } else {
+    push(hist.gpu, d.gpu); setPct($("gpuVal"), d.gpu);
+    const name = d.gn ? d.gn.replace(/^NVIDIA\s+(GeForce\s+)?/i, "") : (d.src === "pc" ? "Windows counters" : "GPU");
+    let meta = "";
+    if (d.vu != null && d.vt) meta = `${(d.vu / GB).toFixed(1)}/${(d.vt / GB).toFixed(1)} GB`;
+    else if (d.vu != null) meta = `${(d.vu / GB).toFixed(1)} GB`;
+    if (typeof d.temp === "number") meta += `${meta ? " · " : ""}${Math.round(d.temp)}°C`;
+    $("gpuDet").textContent = meta || name;
+    $("gpuRow").title = `${name}${meta ? " · VRAM " + meta : ""}`;
+  }
+  if (d.rx != null) {
+    push(hist.rx, d.rx); push(hist.tx, d.tx ?? 0);
+    $("rxVal").textContent = fmtRate(d.rx); $("txVal").textContent = fmtRate(d.tx);
+  }
+  redraw();
+}
+setInterval(() => { if (lastAt && Date.now() - lastAt > 6000) $("live").className = "live stale"; }, 2000);
+
+/* ---------- panel messages ---------- */
+function panel(html, buttons = []) {
+  const p = $("panel");
+  p.innerHTML = html;
+  for (const b of buttons) {
+    const el = document.createElement("button");
+    el.className = "btn"; el.textContent = b.label; el.onclick = b.onclick;
+    p.append(el);
+  }
+  p.hidden = false;
+  fitWindow();
+}
+function hidePanel() { $("panel").hidden = true; fitWindow(); }
+
+/* ---------- app icon ---------- */
+function drawIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 256, 256);
+  g.addColorStop(0, "#1d2b4a"); g.addColorStop(1, "#0c1220");
+  x.fillStyle = g; x.beginPath(); x.roundRect(8, 8, 240, 240, 56); x.fill();
+  const bars = [[52, 120, "#3d7bf0"], [96, 70, "#5b95ff"], [140, 150, "#8fb6ff"], [184, 100, "#b78bff"]];
+  for (const [bx, bh, col] of bars) { x.fillStyle = col; x.beginPath(); x.roundRect(bx, 200 - bh, 26, bh, 7); x.fill(); }
+  x.strokeStyle = "#ffffff"; x.lineWidth = 9; x.lineJoin = "round"; x.lineCap = "round";
+  x.beginPath(); x.moveTo(40, 118); x.lineTo(88, 118); x.lineTo(110, 72); x.lineTo(140, 160); x.lineTo(162, 108); x.lineTo(216, 108); x.stroke();
+  return c.toDataURL("image/png");
+}
+
+/* ---------- desktop wiring ---------- */
+let desktop = null, overlay = false;
+// minWidth/minHeight: without them the window keeps a default minimum and cannot shrink to the card.
+const OPTS = { frame: false, transparent: true, alwaysOnTop: true, resizable: false, maximizable: false, fullscreenable: false, hasShadow: false, minWidth: 60, minHeight: 40 };
+
+/* Size the OS window to the widget. #wrap is inline (content-sized), unlike body, which always fills the window. */
+let fitT = 0;
+function fitWindow(delay = 60) {
+  if (!overlay || !desktop) return;
+  clearTimeout(fitT);
+  fitT = setTimeout(async () => {
+    const r = $("wrap").getBoundingClientRect();
+    const pad = 4; // body padding 2px on each side
+    const W = Math.ceil(r.width + pad), H = Math.ceil(r.height + pad);
+    const got = await desktop.window.place({ pin: "top_left", width: W, height: H }).catch(() => null);
+    if (!got || got.width > W + 1 || got.height > H + 1) {
+      await desktop.window.setBounds({ width: W, height: H }).catch(() => {});
+    }
+  }, delay);
+}
+
+/* ---------- size and opacity ---------- */
+const SCALE_MIN = 0.5, SCALE_MAX = 1.8;
+let scale = 1, alpha = 0.62, details = false;
+try { const s = parseFloat(store.get("pcmon-mini-scale")); if (s >= SCALE_MIN && s <= SCALE_MAX) scale = s; } catch {}
+try { const a = parseFloat(store.get("pcmon-mini-alpha")); if (a >= 0.3 && a <= 1) alpha = a; } catch {}
+details = store.get("pcmon-mini-details") === "1";
+function setScale(s, delay = 60) {
+  scale = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, s)) * 100) / 100;
+  $("card").style.zoom = String(scale);
+  $("panel").style.zoom = String(scale);
+  store.set("pcmon-mini-scale", String(scale));
+  redraw();
+  fitWindow(delay);
+}
+function setAlpha(a) {
+  alpha = a;
+  document.documentElement.style.setProperty("--alpha", String(a));
+  store.set("pcmon-mini-alpha", String(a));
+}
+function setDetails(on) {
+  details = on;
+  $("ramDet").hidden = !on; $("gpuDet").hidden = !on;
+  store.set("pcmon-mini-details", on ? "1" : "0");
+  redraw(); fitWindow();
+}
+setAlpha(alpha); setDetails(details); setScale(scale, 0);
+
+function widgetMenu() {
+  const opac = [0.4, 0.55, 0.7, 0.85, 1].map((a) => ({
+    label: `${Math.round(a * 100)}%`, type: "radio", checked: Math.abs(alpha - a) < 0.03, click: () => setAlpha(a),
+  }));
+  return [
+    { label: "Larger", click: () => setScale(scale + 0.1) },
+    { label: "Smaller", click: () => setScale(scale - 0.1) },
+    { label: `Reset size (now ${Math.round(scale * 100)}%)`, click: () => setScale(1) },
+    { label: "Background opacity", submenu: opac },
+    { label: "Show details (RAM GB, VRAM, temp)", type: "checkbox", checked: details, click: () => setDetails(!details) },
+    { type: "separator" },
+    { label: "Move to right edge", click: () => moveTo("right") },
+    { label: "Move to center", click: () => moveTo("center") },
+    { type: "separator" },
+    { label: "Permissions…", click: () => desktop.permissions.manage().catch(() => {}) },
+  ];
+}
+function setupResize() {
+  const grip = $("grip");
+  grip.hidden = false;
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    grip.classList.add("on");
+    const sx = e.screenX, sy = e.screenY, s0 = scale, base = 172;
+    const move = (ev) => setScale(s0 + (((ev.screenX - sx) + (ev.screenY - sy)) / 2) / base, 16);
+    const up = () => {
+      grip.classList.remove("on");
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      fitWindow(0);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  });
+  window.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    setScale(scale + (e.deltaY < 0 ? 0.1 : -0.1));
+  }, { passive: false });
+  window.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey) return;
+    if (e.key === "=" || e.key === "+") { e.preventDefault(); setScale(scale + 0.1); }
+    else if (e.key === "-") { e.preventDefault(); setScale(scale - 0.1); }
+    else if (e.key === "0") { e.preventDefault(); setScale(1); }
+  });
+}
+
+function sameOpts(a = {}, b = {}) { return Object.keys(b).every((k) => a[k] === b[k]); }
+async function applyOverlay() {
+  let isOverlay = false, same = false;
+  try {
+    const g = await desktop.window.getOptions();
+    const a = g.applied || {};
+    isOverlay = a.frame === false && a.transparent === true && a.alwaysOnTop === true;
+    same = sameOpts(g.options, OPTS);
+  } catch {}
+  if (isOverlay && same) { sess.set("pcmon-opt-tries", "0"); return "ok"; }
+  const tries = +(sess.get("pcmon-opt-tries") || 0);
+  if (tries >= 2) return isOverlay ? "ok" : "failed";
+  sess.set("pcmon-opt-tries", String(tries + 1));
+  try {
+    const r = await desktop.window.setOptions(OPTS);
+    if (r.reloading) return "reloading";
+    if (r.applied === "next_open") return "next_open";
+    sess.set("pcmon-opt-tries", "0");
+    return "ok";
+  } catch { return isOverlay ? "ok" : "failed"; }
+}
+
+async function workAreaFor(b) {
+  try {
+    const ds = await desktop.screen.getAllDisplays();
+    const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    return (ds.find((d) => cx >= d.bounds.x && cx < d.bounds.x + d.bounds.width && cy >= d.bounds.y && cy < d.bounds.y + d.bounds.height) || ds[0]).workArea;
+  } catch { return null; }
+}
+async function moveTo(where) {
+  const b = await desktop.window.getBounds().catch(() => null);
+  if (!b) return;
+  const wa = await workAreaFor(b);
+  if (!wa) { desktop.window.place({ anchor: where === "center" ? "center" : "top_right", margin: 16 }).catch(() => {}); return; }
+  const x = where === "center" ? wa.x + Math.round((wa.width - b.width) / 2) : wa.x + wa.width - b.width - 12;
+  const y = wa.y + Math.round((wa.height - b.height) / 2);
+  await desktop.window.setBounds({ x, y }).catch(() => {});
+  savePos();
+}
+async function savePos() {
+  const b = await desktop.window.getBounds().catch(() => null);
+  if (b) store.set("pcmon-pos", JSON.stringify({ x: b.x, y: b.y }));
+}
+async function restorePos() {
+  let saved = null;
+  try { saved = JSON.parse(store.get("pcmon-pos") || "null"); } catch {}
+  if (saved) {
+    const wa = await workAreaFor({ x: saved.x, y: saved.y, width: 1, height: 1 });
+    if (wa && saved.x >= wa.x - 50 && saved.x < wa.x + wa.width - 40 && saved.y >= wa.y - 10 && saved.y < wa.y + wa.height - 30) {
+      await desktop.window.setBounds({ x: saved.x, y: saved.y }).catch(() => {});
+      return;
+    }
+  }
+  await moveTo("right");
+}
+
+/* ---------- stats process ---------- */
+function encodePS(s) {
+  let bin = "";
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); bin += String.fromCharCode(c & 255, c >> 8); }
+  return btoa(bin);
+}
+let fails = 0, proc = null;
+function startStats() {
+  const enc = encodePS($("psScript").textContent);
+  let buf = "";
+  proc = desktop.childProcess.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-EncodedCommand", enc]);
+  proc.stdout.on("data", (chunk) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line.startsWith("{")) { try { update(JSON.parse(line)); fails = 0; hidePanelIfError(); } catch {} }
+    }
+  });
+  proc.stderr.on("data", (c) => console.warn("stats:", c));
+  let ended = false;
+  const restart = (why) => {
+    if (ended) return; ended = true;
+    fails++;
+    if (fails > 5) { showError(`Couldn't start PowerShell to read system stats (${why}).`); return; }
+    setTimeout(startStats, Math.min(10000, 1500 * fails));
+  };
+  proc.on("error", (e) => restart(e.message));
+  proc.on("exit", (code) => restart(`exit code ${code}`));
+}
+let errShown = false;
+function showError(msg) {
+  errShown = true;
+  $("live").className = "live stale";
+  panel("", [{ label: "Try again", onclick: () => { fails = 0; hidePanel(); startStats(); } }]);
+  const p = document.createElement("p"); p.textContent = msg;
+  $("panel").prepend(p);
+}
+function hidePanelIfError() { if (errShown) { errShown = false; hidePanel(); } }
+
+async function go() {
+  const st = await desktop.permissions.state();
+  if (st.overlay === "granted") {
+    const r = await applyOverlay();
+    if (r === "reloading") return;
+    if (r === "ok") {
+      overlay = true;
+      document.documentElement.classList.add("overlay");
+      fitWindow(0);
+      await new Promise((res) => setTimeout(res, 120));
+      await restorePos();
+      setInterval(savePos, 4000);
+    } else if (r === "next_open") {
+      panel("<p>The floating window style is saved. <strong>Quit the app and open it again</strong> to get the small frameless widget.</p>");
+    }
+  }
+  if (st["full-access"] !== "granted") {
+    panel("<p>PC Monitor needs <strong>Full access</strong> to run PowerShell and read CPU, RAM, GPU and network usage.</p>",
+      [{ label: "Open permissions", onclick: () => desktop.permissions.manage().then(() => location.reload()).catch(() => {}) }]);
+    return;
+  }
+  startStats();
+}
+
+function setupControls() {
+  $("ctl").hidden = false;
+  $("btnMenu").onclick = () => desktop.Menu.popup(widgetMenu()).catch(() => {});
+  $("btnMin").onclick = () => desktop.window.hide().catch(() => {});
+  $("btnClose").onclick = () => {
+    try { proc?.kill(); } catch {}
+    window.close();
+    setTimeout(() => desktop.window.hide().catch(() => {}), 400);
+  };
+  document.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    desktop.Menu.popup(widgetMenu()).catch(() => {});
+  });
+  setupResize();
+}
+
+/* browser / not-installed preview with marked sample data */
+function preview() {
+  $("chip").hidden = false;
+  for (let i = 0; i < N; i++) {
+    push(hist.cpu, 28 + 14 * Math.sin(i / 5) + 6 * Math.sin(i / 1.7));
+    push(hist.gpu, 18 + 10 * Math.sin(i / 7 + 1));
+    push(hist.rx, (900 + 600 * Math.sin(i / 4)) * 1024);
+    push(hist.tx, (90 + 60 * Math.sin(i / 3)) * 1024);
+  }
+  update({ cpu: hist.cpu.pop(), memT: 16 * GB, memF: 6.2 * GB, src: "nv", gn: "GPU", gpu: hist.gpu.pop(), vu: 1.9 * GB, vt: 6 * GB, temp: 46, rx: hist.rx.pop(), tx: hist.tx.pop() });
+  $("live").className = "live";
+}
+
+async function init() {
+  desktop = await (window.claude?.use?.("desktop") ?? Promise.resolve(null)).catch(() => null);
+  if (!desktop?.childProcess) {
+    preview();
+    const state = await desktop?.install?.state().catch(() => "unavailable");
+    if (state === "available") {
+      panel("<p><strong>A small, see-through gadget</strong> that shows CPU, RAM, GPU and network usage, refreshed about every second. The values above are a sample preview.</p><p>After installing, allow <strong>Full access</strong> and <strong>Overlay</strong>.</p>",
+        [{ label: "Install as app", onclick: async (e) => {
+          const r = await desktop.install.request().catch(() => "failed");
+          if (r === "installed") e.target.textContent = "Installed. Open it from the Start menu";
+          else if (r === "failed" || r === "unavailable") e.target.textContent = "Install failed. Try the artifact menu";
+        } }]);
+    } else if (state === "installed") {
+      panel("<p>The app is installed on this computer. Open <strong>PC Monitor</strong> from the Start menu or from Claude.</p>");
+    } else {
+      panel("<p>This page runs only as a desktop app. Install it from the Claude desktop app on Windows with \"Install as app\" in the artifact menu.</p>");
+    }
+    return;
+  }
+  desktop.app.dock.setIcon(drawIcon()).catch(console.error);
+  setupControls();
+  $("live").className = "live";
+
+  let st = await desktop.permissions.state().catch(() => ({}));
+  for (let i = 0; i < 3 && st["full-access"] === "unavailable"; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    st = await desktop.permissions.state().catch(() => ({}));
+  }
+  if (st["full-access"] === "granted" && st.overlay !== "prompt") { go(); return; }
+  if (st["full-access"] === "unavailable") {
+    panel("<p>Full access isn't available in this window. Make sure you're signed in to Claude with the same organization selected, then reopen the app.</p>",
+      [{ label: "Try again", onclick: () => location.reload() }]);
+    return;
+  }
+  panel("<p>Press Start. The app will ask for <strong>Full access</strong> (to read stats through PowerShell) and <strong>Overlay</strong> (a small frameless widget that stays on top).</p>",
+    [{ label: "Start monitor", onclick: async () => {
+      await desktop.permissions.request(["full-access", "overlay"]).catch(() => {});
+      hidePanel();
+      go();
+    } }]);
+}
+new ResizeObserver(() => fitWindow()).observe($("wrap"));
+init();
+</script>
