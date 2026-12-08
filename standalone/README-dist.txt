@@ -1,4 +1,4 @@
-PC Monitor 1.3.2
+PC Monitor 1.4.0
 ================
 A small always-on-top widget that shows CPU, RAM, GPU, temperatures and network usage.
 No internet, account or Python needed.
@@ -35,6 +35,12 @@ TEMPERATURES
   ACPI thermal zone without LibreHardwareMonitor.
 
 USING IT
+- Download and upload speed also show on PC Monitor's icon next to the clock
+  (top line = download, bottom line = upload). Hover it for totals since start.
+- Minimize to the clock: the "-" button at the top of the widget, or right-click >
+  "Minimize to tray". Click the icon by the clock to show the widget again;
+  right-click it for Show widget / Exit.
+  If the icon is hidden under the "^" arrow, drag it next to the clock.
 - Drag anywhere on the widget to move it.
 - Drag the bottom-right corner, or Ctrl + mouse wheel, to resize.
 - Click the RAM row to see the apps using the most RAM.

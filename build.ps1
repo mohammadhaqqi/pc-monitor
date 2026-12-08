@@ -1,6 +1,6 @@
 # Builds PC Monitor into release\PC Monitor.zip (folder build) and release\PC Monitor.exe (single file).
 # Needs: pip install pyinstaller
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'  # PyInstaller logs to stderr; failures are caught by exit code
 $root = $PSScriptRoot
 $src = Join-Path $root 'standalone'
 $out = Join-Path $root 'release'

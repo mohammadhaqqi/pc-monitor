@@ -7,6 +7,8 @@ A small, semi-transparent, always-on-top desktop widget for Windows that shows l
 
 - No installer, no admin rights, no internet and no account needed.
 - One small window (about 170 px wide) you can drag anywhere, resize and fade.
+- Download and upload speed also show live on its icon next to the taskbar clock, and it can
+  minimize to that icon.
 - Click the RAM row to see which apps use the most memory.
 - Written in plain Python (standard library only: `ctypes` + `tkinter`), packaged as a Windows `.exe`.
 
@@ -29,6 +31,8 @@ The app is not code-signed, so some antivirus tools may warn about it.
 | Move | Drag anywhere on the widget |
 | Resize | Drag the bottom-right corner, or Ctrl + mouse wheel, or Ctrl + / Ctrl − / Ctrl 0 |
 | Top RAM apps | Click the RAM row |
+| Minimize to the clock | The `—` button on hover, or right-click > *Minimize to tray*. Click the tray icon to bring the widget back |
+| Tray icon | Top line = download, bottom line = upload speed; hover for totals since start; right-click for Show widget / Exit |
 | Menu | Right-click: opacity, size, details, position, Start with Windows, Install / Uninstall, Exit |
 
 Settings are saved in `%APPDATA%\PCMonitor\settings.json`; errors are logged to `%APPDATA%\PCMonitor\error.log`.
@@ -39,7 +43,7 @@ Settings are saved in `%APPDATA%\PCMonitor\settings.json`; errors are logged to 
 | --- | --- |
 | CPU % | `GetSystemTimes` |
 | RAM | `GlobalMemoryStatusEx` |
-| Network | `GetIfTable2` (physical adapters) |
+| Network (speed and totals) | `GetIfTable2` (physical adapters) |
 | GPU %, VRAM, GPU temperature | `nvidia-smi` on NVIDIA cards, otherwise Windows GPU engine performance counters |
 | CPU temperature | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (WMI or its web server), otherwise the Windows ACPI thermal zone where available |
 
